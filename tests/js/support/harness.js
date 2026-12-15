@@ -20,6 +20,7 @@ const ENGINE = path.join(ROOT, "sv-struct.js");
 const ARITH = path.join(ROOT, "fixed-point-arithmetic.html");
 const CONVERTER = path.join(ROOT, "q-format-converter.html");
 const FP_ENGINE = path.join(ROOT, "fixed-point.js");
+const DIAGRAM_IMAGE = path.join(ROOT, "diagram-image.js");
 const RDL_MODEL = path.join(ROOT, "tests", "rdl_model.py");
 const PAGE_URL = "file://" + PAGE;
 const RDL_PAGE_URL = "file://" + RDL_PAGE;
@@ -43,7 +44,8 @@ const loadFixedPoint = () => loadScript(FP_ENGINE, "FP");
 
 /* A page with the scripts it asks for inlined and its font links dropped, so
    jsdom can run it without fetching anything. */
-const SCRIPTS = {"sv-struct.js": ENGINE, "fixed-point.js": FP_ENGINE};
+const SCRIPTS = {"sv-struct.js": ENGINE, "fixed-point.js": FP_ENGINE,
+                 "diagram-image.js": DIAGRAM_IMAGE};
 
 function inline(page){
   return fs.readFileSync(page, "utf8")

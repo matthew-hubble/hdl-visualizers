@@ -635,6 +635,13 @@ const sleep = ms => new Promise(r => setTimeout(r,ms));
   ok($("notes").textContent.includes("Nothing to draw yet"), "nothing at all",
      $("notes").textContent);
 
+  report.section("the bit layout panel offers an image");
+  ok(!!$("copyimg") && $("copyimg").textContent === "copy image", "a copy image button",
+     $("copyimg") && $("copyimg").textContent);
+  ok($("copyimg").closest(".legendline") === d.querySelector("#dpanel .legendline"),
+     "sitting on the bit layout legend line");
+  ok($("copyimg").classList.contains("copy"), "styled like the other copy buttons");
+
   report.section("copying a value");
   preset("fir control");
   let copied = null;
@@ -645,6 +652,15 @@ const sleep = ms => new Promise(r => setTimeout(r,ms));
   click(q('.copy[data-copy="v-bin"]')[0]);
   await sleep(20);
   ok(copied === $("v-bin").textContent, "and the binary as it is shown", copied);
+  /* With no canvas to paint on there is no picture to make, which jsdom would otherwise
+     report as a missing feature; what matters here is that the button says so, and is not
+     taken for one that copies the text of an element it names. */
+  w.HTMLCanvasElement.prototype.getContext = () => null;
+  copied = null;
+  click($("copyimg"));
+  await sleep(20);
+  ok(copied === null && $("copyimg").textContent === "nothing to copy",
+     "the image button copies no text", copied + " " + $("copyimg").textContent);
 
   report.done();
 })();

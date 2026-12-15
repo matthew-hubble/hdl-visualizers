@@ -320,10 +320,12 @@ typedef struct packed {
 </div>
 
 <script src="sv-struct.js"></script>
+<script src="diagram-image.js"></script>
 <script>
 "use strict";
 (function(){
   const $ = id => document.getElementById(id);
+  const {flash, copyImage} = DiagramImage;
   const src = $("src"), sel = $("root"), diagram = $("diagram"), tbody = $("ftbody");
   const gutter = $("gutter"), editor = $("editor");
   const COLORS = 8;
@@ -375,7 +377,6 @@ typedef struct packed {
   let code = {c:"", py:"", rdl:""};                   // what the tabs hold
   let align = 8, lsb = false;                         // how a plain struct pads
   let regw = 32;                                      // SystemRDL register width
-  let metaBits = [];                                  // the summary under the diagram
   let syntax = "sv";                                  // which language the source is in
   /* The last tab always holds the other language: SystemRDL for a SystemVerilog
      source, SystemVerilog for a SystemRDL one. */
@@ -426,7 +427,6 @@ typedef struct packed {
       $("stampname").textContent = "—";
       $("stampw").textContent = "0 bits";
       $("dmeta").textContent = "";
-      metaBits = [];
       $("tblwrap").classList.add("empty");
       $("dpanel").classList.add("faded");
     } else {
@@ -460,16 +460,14 @@ typedef struct packed {
 
     const meta = $("dmeta");
     meta.innerHTML = "";
-    metaBits = [
-      total + (total===1?" bit":" bits"),
+    [ total + (total===1?" bit":" bits"),
       (total/8 === Math.floor(total/8) ? (total/8) + " bytes" : (total/8).toFixed(3) + " bytes"),
       views.length>1 ? views.length + " variants" : null,
       fields + (fields===1 ? " field" : " fields"),
       padBits ? padBits + " pad bits" : null,
       hidden ? hidden + " name" + (hidden===1?"":"s") + " withheld" : null,
       "rows of " + rowBits()
-    ].filter(Boolean);
-    metaBits.forEach(b => meta.appendChild(el("span","fkey",b)));
+    ].filter(Boolean).forEach(b => meta.appendChild(el("span","fkey",b)));
   }
 
   /* ---------- one vector ---------- */
@@ -627,13 +625,6 @@ typedef struct packed {
   });
   document.addEventListener("mouseleave", () => setHot(null));
 
-  function flash(btn,label){
-    if(!btn || btn._was) return;
-    btn._was = btn.textContent;
-    btn.textContent = label;
-    setTimeout(() => { btn.textContent = btn._was; btn._was = null; }, 1000);
-  }
-
   async function copy(text,btn,doneText){
     const done = () => flash(btn, doneText || "copied");
     try{ await navigator.clipboard.writeText(text); done(); }
@@ -660,175 +651,9 @@ typedef struct packed {
     return null;
   }
 
-  /* ---------- the diagram as a picture ----------
-     Painted from the geometry the browser already worked out, so the image is
-     the diagram on screen rather than a second guess at it. */
-  const IMG_SCALE = 3;
-  const cs = el => window.getComputedStyle(el);
-  const fontOf = s =>
-    (s.fontStyle==="italic" ? "italic " : "") + (s.fontWeight||"400") + " " + s.fontSize + " " + s.fontFamily;
-
-  function paintDiagram(){
-    const rows = diagram.querySelectorAll(".drow");
-    if(!rows.length) return null;
-    const cv = document.createElement("canvas");
-    const g = cv.getContext && cv.getContext("2d");
-    if(!g) return null;                                  // no canvas, no picture
-
-    const box = diagram.getBoundingClientRect();
-    const mbox = $("dmeta").getBoundingClientRect();
-    const PAD = 16;
-    const top = box.top, bottom = Math.max(box.bottom, mbox.bottom);
-    const W = box.width + PAD*2, H = (bottom - top) + PAD*2;
-    cv.width = Math.round(W * IMG_SCALE);
-    cv.height = Math.round(H * IMG_SCALE);
-    g.scale(IMG_SCALE, IMG_SCALE);
-    g.fillStyle = "#FFFFFF";
-    g.fillRect(0, 0, W, H);
-
-    const ox = box.left - PAD, oy = top - PAD;
-    const rect = el => {
-      const r = el.getBoundingClientRect();
-      return {x:r.left-ox, y:r.top-oy, w:r.width, h:r.height};
-    };
-    const line = (x,y,w,h,fill) => { g.fillStyle = fill; g.fillRect(x,y,w,h); };
-
-    function fit(t,max){
-      if(max <= 0 || g.measureText(t).width <= max) return t;
-      let s = t;
-      while(s.length > 1 && g.measureText(s+"…").width > max) s = s.slice(0,-1);
-      return s + "…";
-    }
-    // canvas draws the text as written, so the transforms CSS applies come too
-    function shown(t,s){
-      if(s.textTransform === "uppercase") return t.toUpperCase();
-      if(s.textTransform === "lowercase") return t.toLowerCase();
-      if(s.textTransform === "capitalize")
-        return t.replace(/\b\w/g, c => c.toUpperCase());
-      return t;
-    }
-    function text(el,align,inset){
-      const s = cs(el);
-      if(s.display === "none" || s.visibility === "hidden") return;
-      const t = shown((el.textContent||"").trim(), s);
-      if(!t) return;
-      const r = rect(el);
-      if(!r.w && !r.h) return;                           // an ancestor is hidden
-      g.font = fontOf(s);
-      if("letterSpacing" in g) g.letterSpacing = s.letterSpacing==="normal" ? "0px" : s.letterSpacing;
-      g.fillStyle = s.color;
-      g.textBaseline = "middle";
-      g.textAlign = align || "left";
-      const room = r.w - (inset||0)*2;
-      const x = align==="center" ? r.x + r.w/2 : align==="right" ? r.x + r.w - (inset||0)
-                                                                : r.x + (inset||0);
-      g.fillText(align==="center" ? fit(t,room) : t, x, r.y + r.h/2);
-    }
-    // the dashed edge a split field carries, and the hatch on pad
-    function dotted(x,r,colour){
-      g.save();
-      g.strokeStyle = colour; g.globalAlpha = .65;
-      g.lineWidth = 2; g.setLineDash([2,2]);
-      g.beginPath(); g.moveTo(x, r.y); g.lineTo(x, r.y + r.h); g.stroke();
-      g.restore();
-    }
-    function hatch(r){
-      g.save();
-      g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
-      g.strokeStyle = "rgba(138,154,168,.45)"; g.lineWidth = 1;
-      for(let k = -r.h; k < r.w; k += 5){
-        g.beginPath();
-        g.moveTo(r.x + k, r.y + r.h);
-        g.lineTo(r.x + k + r.h, r.y);
-        g.stroke();
-      }
-      g.restore();
-    }
-
-    diagram.querySelectorAll(".dcap").forEach(cap => {
-      const b = cap.querySelector("b");
-      if(b) text(b,"left");
-      const r = rect(cap), s = cs(cap);
-      const tail = cap.lastChild && cap.lastChild.nodeType === 3 ? cap.lastChild.textContent : "";
-      if(tail && b){
-        const br = rect(b);
-        g.font = fontOf(s);
-        if("letterSpacing" in g) g.letterSpacing = "0px";
-        g.fillStyle = s.color;
-        g.textBaseline = "middle";
-        g.textAlign = "left";
-        g.fillText(tail, br.x + br.w, r.y + r.h/2);
-      } else if(!b) text(cap,"left");
-    });
-
-    rows.forEach(row => {
-      const track = row.querySelector(".track");
-      if(track){
-        const ts = cs(track), tr = rect(track);
-        line(tr.x, tr.y, tr.w, tr.h, ts.backgroundColor);
-        row.querySelectorAll(".fseg").forEach(seg => {
-          const s = cs(seg), r = rect(seg);
-          line(r.x, r.y, r.w, r.h, s.backgroundColor);
-          if(seg.classList.contains("pad")) hatch(r);
-          if(parseFloat(s.borderLeftWidth) > 0) line(r.x, r.y, 1, r.h, s.borderLeftColor);
-          if(seg.classList.contains("cl")) dotted(r.x + 1, r, s.color);
-          if(seg.classList.contains("cr")) dotted(r.x + r.w - 1, r, s.color);
-          seg.querySelectorAll(".ixs i").forEach(i => text(i,"left"));
-          const nm = seg.querySelector(".nm");
-          if(nm) text(nm,"center",3);
-        });
-        g.strokeStyle = ts.borderTopColor;
-        g.lineWidth = 1;
-        g.strokeRect(tr.x + .5, tr.y + .5, tr.w - 1, tr.h - 1);
-      }
-      row.querySelectorAll(".ticks i").forEach(t => {
-        const s = cs(t), r = rect(t);
-        if(!r.h) return;
-        line(r.x, r.y, 1, r.h, s.borderLeftColor);
-        if(parseFloat(s.borderRightWidth) > 0)
-          line(r.x + r.w - 1, r.y, 1, r.h, s.borderRightColor);
-      });
-      const lab = row.querySelector(".rlab");
-      if(lab) text(lab,"right");
-    });
-
-    const key = $("dmeta").querySelector(".fkey");
-    if(key && metaBits.length){
-      const s = cs(key), r = rect(key);
-      g.font = fontOf(s);
-      if("letterSpacing" in g) g.letterSpacing = "0px";
-      g.fillStyle = s.color;
-      g.textBaseline = "middle";
-      g.textAlign = "left";
-      g.fillText([$("stampname").textContent].concat(metaBits).join("  ·  "),
-                 r.x, r.y + r.h/2);
-    }
-    return cv;
-  }
-
-  const toBlob = cv => new Promise(res => cv.toBlob(res, "image/png"));
-
-  async function copyImage(btn){
-    const cv = paintDiagram();
-    if(!cv){ flash(btn,"nothing to copy"); return; }
-    if(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write){
-      // a promise keeps the write inside the click, which some browsers insist on
-      try{
-        await navigator.clipboard.write([new ClipboardItem({"image/png": toBlob(cv)})]);
-        flash(btn,"copied"); return;
-      }catch(_){}
-      try{
-        await navigator.clipboard.write([new ClipboardItem({"image/png": await toBlob(cv)})]);
-        flash(btn,"copied"); return;
-      }catch(_){}
-    }
-    const a = document.createElement("a");                // hand over a file instead
-    a.download = ($("stampname").textContent || "struct").replace(/\W+/g,"_") + "-bits.png";
-    a.href = cv.toDataURL("image/png");
-    a.click();
-    flash(btn,"saved png");
-  }
-  $("copyimg").addEventListener("click", () => copyImage($("copyimg")));
+  /* ---------- the diagram as a picture ---------- */
+  $("copyimg").addEventListener("click", () =>
+    copyImage($("copyimg"), diagram, $("dmeta"), $("stampname").textContent));
 
   /* ---------- tabs ---------- */
   const TABS = ["fields","c","py","rdl"];

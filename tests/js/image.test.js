@@ -1,9 +1,9 @@
-/* Click the copy-image button, read the PNG back off the clipboard, and check
-   it is a real picture of the diagram. */
+/* Click the copy-image button on each visualizer, read the PNG back off the
+   clipboard, and check it is a real picture of the diagram. */
 const {chromium} = require("playwright");
 const fs = require("fs");
 
-const {PAGE_URL, reporter, OUT} = require("./support/harness");
+const {PAGE_URL, RDL_PAGE_URL, reporter, OUT} = require("./support/harness");
 const path = require("path");
 
 const shotPath = name => path.join(OUT, "image", name + ".png");
@@ -15,29 +15,37 @@ const ok = report.ok;
   const browser = await chromium.launch();
   const ctx = await browser.newContext({viewport:{width:1320,height:1400}, deviceScaleFactor:2});
   await ctx.grantPermissions(["clipboard-read","clipboard-write"]);
-  const p = await ctx.newPage();
-  const errs=[]; p.on("pageerror",e=>errs.push(e.message));
-  /* a web font that did not arrive is logged as an error too, and no check here turns
-     on whether the font service was reachable */
-  p.on("console", m => {
-    if(m.type()==="error" && !/^Failed to load resource/.test(m.text()))
-      errs.push("console: " + m.text());
-  });
-  await p.goto(PAGE_URL);
-  await p.waitForTimeout(1200);
+  const errs=[];
+  async function open(url){
+    const page = await ctx.newPage();
+    page.on("pageerror",e=>errs.push(e.message));
+    /* a web font that did not arrive is logged as an error too, and no check here turns
+       on whether the font service was reachable */
+    page.on("console", m => {
+      if(m.type()==="error" && !/^Failed to load resource/.test(m.text()))
+        errs.push("console: " + m.text());
+    });
+    await page.goto(url);
+    await page.waitForTimeout(1200);
+    return page;
+  }
 
   // what the button should be capturing
-  const geom = await p.evaluate(() => {
+  const geometry = page => page.evaluate(() => {
     const d = document.getElementById("diagram").getBoundingClientRect();
     const m = document.getElementById("dmeta").getBoundingClientRect();
-    return {w: d.width + 32, h: (Math.max(d.bottom, m.bottom) - d.top) + 32};
+    return {w: d.width + 32, h: (Math.max(d.bottom, m.bottom) - d.top) + 32,
+            rows: document.querySelectorAll(".drow").length};
   });
 
-  async function grab(name){
+  /* `probes` are selectors of things drawn in the diagram. Each comes back as the share of
+     the picture, inside the box the first such element has on screen, that is not the
+     ground colour there: the ink of whatever was painted in it. */
+  async function grab(p,name,probes){
     // leave a marker, so the picture the last grab left cannot be read as this one
     await p.evaluate(() => navigator.clipboard.writeText("no picture yet"));
     await p.click("#copyimg");
-    const shot = await p.evaluate(async () => {
+    const shot = await p.evaluate(async probes => {
       /* copyImage paints, encodes and writes without saying when it is done, and how long
          that takes goes with the size of the diagram and the load on the machine. Wait for
          the picture to arrive rather than guessing at it. */
@@ -68,10 +76,24 @@ const ok = report.ok;
       }
       const top = Object.keys(colours).sort((a,b)=>colours[b]-colours[a]).slice(0,12);
       URL.revokeObjectURL(url);
+      const from = document.getElementById("diagram").getBoundingClientRect();
+      const inked = probes.map(sel => {
+        const r = document.querySelector("#diagram " + sel).getBoundingClientRect();
+        const x0 = Math.round((r.left - from.left + 16) * 3), x1 = Math.round((r.right - from.left + 16) * 3);
+        const y0 = Math.round((r.top - from.top + 16) * 3), y1 = Math.round((r.bottom - from.top + 16) * 3);
+        const seen = {};
+        for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++){
+          const i = (y*cv.width + x) * 4;
+          const k = px[i]+","+px[i+1]+","+px[i+2];
+          seen[k] = (seen[k]||0) + 1;
+        }
+        const area = (x1-x0) * (y1-y0);
+        return area ? 1 - Math.max.apply(null, Object.values(seen)) / area : 0;
+      });
       return {types, w:img.naturalWidth, h:img.naturalHeight, bytes:blob.size,
-              ink:nonWhite/(px.length/4), palette:top,
+              ink:nonWhite/(px.length/4), palette:top, inked,
               data: cv.toDataURL("image/png").slice(0,40)};
-    });
+    }, probes || []);
     if(shot.w){
       const raw = await p.evaluate(async () => {
         const items = await navigator.clipboard.read();
@@ -79,13 +101,17 @@ const ok = report.ok;
         const buf = new Uint8Array(await blob.arrayBuffer());
         return Array.from(buf);
       });
-      fs.writeFileSync(shotPath(name), Buffer.from(raw));
+      shot.raw = Buffer.from(raw);
+      fs.writeFileSync(shotPath(name), shot.raw);
     }
     return shot;
   }
 
+  const p = await open(PAGE_URL);
+  const geom = await geometry(p);
+
   console.log("== the button copies a png of the diagram");
-  let s = await grab("copied-desc");
+  let s = await grab(p,"copied-desc",[".rlab"]);
   ok(s.types && s.types.indexOf("image/png") >= 0, "clipboard holds image/png",
      JSON.stringify(s.types));
   ok(s.bytes > 3000, "and it is not an empty file", s.bytes + " bytes");
@@ -98,6 +124,7 @@ const ok = report.ok;
   const wanted = ["237,233,252","229,237,248","224,240,239","248,240,223"];
   const hits = wanted.filter(c => s.palette.indexOf(c) >= 0);
   ok(hits.length >= 3, "the field tints are in it", hits.join(" "));
+  ok(s.inked[0] > 0.02, "and the label of the row", s.inked.join(" "));
   ok(await p.textContent("#copyimg") === "copied" ||
      (await p.waitForTimeout(1200), await p.textContent("#copyimg")) === "copy image",
      "the button says so and settles back");
@@ -105,24 +132,16 @@ const ok = report.ok;
   console.log("== it follows what is on screen");
   await p.click('#presets button:text-is("IPv4 header")');
   await p.waitForTimeout(300);
-  const g5 = await p.evaluate(() => {
-    const d = document.getElementById("diagram").getBoundingClientRect();
-    const m = document.getElementById("dmeta").getBoundingClientRect();
-    return {h: (Math.max(d.bottom, m.bottom) - d.top) + 32, rows: document.querySelectorAll(".drow").length};
-  });
-  s = await grab("copied-ipv4");
+  const g5 = await geometry(p);
+  s = await grab(p,"copied-ipv4");
   ok(g5.rows === 5, "five rows on screen", g5.rows);
   ok(Math.abs(s.h - g5.h*3) <= 3, "five rows in the picture", s.h + " for " + Math.round(g5.h*3));
   ok(s.bytes > 6000, "a bigger file than the two row one", s.bytes + " bytes");
 
   await p.click("#w64");
   await p.waitForTimeout(300);
-  const g3 = await p.evaluate(() => {
-    const d = document.getElementById("diagram").getBoundingClientRect();
-    const m = document.getElementById("dmeta").getBoundingClientRect();
-    return {h: (Math.max(d.bottom, m.bottom) - d.top) + 32, rows: document.querySelectorAll(".drow").length};
-  });
-  s = await grab("copied-ipv4-64");
+  const g3 = await geometry(p);
+  s = await grab(p,"copied-ipv4-64");
   ok(g3.rows === 3, "64-bit rows leave three", g3.rows);
   ok(Math.abs(s.h - g3.h*3) <= 3, "and the picture shrinks with them",
      s.h + " for " + Math.round(g3.h*3));
@@ -131,7 +150,7 @@ const ok = report.ok;
   console.log("== pad hatching and held back names come along");
   await p.click('#presets button:text-is("byte aligned")');
   await p.waitForTimeout(300);
-  s = await grab("copied-bytealigned");
+  s = await grab(p,"copied-bytealigned");
   ok(s.bytes > 3000, "byte aligned copies", s.bytes + " bytes");
   ok(s.palette.indexOf("241,245,248") >= 0, "the pad ground is in it", s.palette.join(" "));
 
@@ -153,6 +172,56 @@ const ok = report.ok;
     return document.getElementById("copyimg").textContent;
   });
   ok(said === "nothing to copy", "and it says nothing to copy if asked anyway", said);
+  await p.close();
+
+  console.log("== the register page copies its diagram the same way");
+  const r = await open(RDL_PAGE_URL);
+  const rg = await geometry(r);
+  s = await grab(r,"copied-rdl",[".rlab",".rval",".fseg.c2 .vl"]);
+  ok(s.types && s.types.indexOf("image/png") >= 0, "clipboard holds image/png",
+     JSON.stringify(s.types));
+  ok(Math.abs(s.w - rg.w*3) <= 3 && Math.abs(s.h - rg.h*3) <= 3,
+     "three times the size of the diagram",
+     s.w + "x" + s.h + " for " + Math.round(rg.w*3) + "x" + Math.round(rg.h*3));
+  ok(wanted.filter(c => s.palette.indexOf(c) >= 0).length >= 3, "the field tints are in it",
+     s.palette.join(" "));
+  ok(s.palette.indexOf("241,245,248") >= 0, "and the ground of the reserved bits",
+     s.palette.join(" "));
+  ok(s.inked[0] > 0.02, "the label of a row is in it", s.inked[0]);
+  ok(s.inked[1] > 0.02, "and the word that row holds", s.inked[1]);
+  ok(s.inked[2] > 0.02, "and the value inside a field", s.inked[2]);
+  ok(await r.textContent("#copyimg") === "copied" ||
+     (await r.waitForTimeout(1200), await r.textContent("#copyimg")) === "copy image",
+     "the button says so and settles back");
+
+  console.log("== and its picture follows the values and the word width");
+  await r.click('#fill [data-v="zeros"]');
+  const zeros = await grab(r,"copied-rdl-zeros");
+  ok(zeros.w === s.w && zeros.h === s.h, "new values leave the picture the size it was",
+     zeros.w + "x" + zeros.h);
+  ok(!zeros.raw.equals(s.raw), "but not the picture it was");
+  await r.click('#wbits [data-v="16"]');
+  await r.waitForTimeout(300);
+  const r16 = await geometry(r);
+  s = await grab(r,"copied-rdl-16");
+  ok(r16.rows === rg.rows * 2, "words of 16 double the rows", r16.rows + " from " + rg.rows);
+  ok(Math.abs(s.h - r16.h*3) <= 3, "and the picture grows with them",
+     s.h + " for " + Math.round(r16.h*3));
+
+  console.log("== nothing to copy from a source with no layout");
+  await r.fill("#src", "addrmap empty { };");
+  await r.waitForTimeout(300);
+  ok(await r.evaluate(() =>
+       document.getElementById("dpanel").classList.contains("faded") &&
+       getComputedStyle(document.getElementById("copyimg")).pointerEvents === "none"),
+     "the panel fades out, so the button cannot be pressed");
+  await r.waitForFunction(() => document.getElementById("copyimg").textContent === "copy image");
+  const told = await r.evaluate(async () => {
+    document.getElementById("copyimg").dispatchEvent(new MouseEvent("click",{bubbles:true}));
+    await new Promise(done => setTimeout(done,100));
+    return document.getElementById("copyimg").textContent;
+  });
+  ok(told === "nothing to copy", "and it says nothing to copy if asked anyway", told);
 
   ok(errs.length === 0, "the page reported no script errors", errs.join(" | "));
   await browser.close();

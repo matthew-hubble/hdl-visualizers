@@ -255,7 +255,7 @@ addrmap fir_ctrl {
 
   <!-- DIAGRAM -->
   <section class="panel" id="dpanel">
-    <p class="legendline"><span>Bit layout</span><span class="hint">hover a field to link it to the tables · click one to type its value</span></p>
+    <p class="legendline"><span>Bit layout</span><span class="hint">hover a field to link it to the tables · click one to type its value</span><button class="copy" id="copyimg">copy image</button></p>
     <div id="diagram"></div>
     <div class="fields" id="dmeta"></div>
   </section>
@@ -311,7 +311,7 @@ addrmap fir_ctrl {
   </section>
 
   <footer>
-    <b>Reading the map.</b> The registers are laid end to end with offset 0 at the bottom, so bit 0 of the register at offset 0 is bit 0 of the vector. The diagram reads the other way round, highest bits at the top, one row per word; tick marks step one bit each with a longer mark on every byte boundary, each field carries the bit index of its own two ends, and a field wider than the row is drawn on both rows with a dotted edge where it continues. The value at the end of a row is what that word of the vector holds.<br>
+    <b>Reading the map.</b> The registers are laid end to end with offset 0 at the bottom, so bit 0 of the register at offset 0 is bit 0 of the vector. The diagram reads the other way round, highest bits at the top, one row per word; tick marks step one bit each with a longer mark on every byte boundary, each field carries the bit index of its own two ends, and a field wider than the row is drawn on both rows with a dotted edge where it continues. The value at the end of a row is what that word of the vector holds. <b>Copy image</b> puts a PNG of the rows as drawn, values and all, at three times the size on screen, on the clipboard — or saves it as a file if the browser will not take a picture.<br>
     <b>Which component.</b> <b>Component to draw</b> offers every component the source names — an <code>addrmap</code>, a <code>regfile</code> or a <code>reg</code> — and under each map the registers it holds, each at the address it sits at. A register drawn on its own is drawn as its own vector, numbered from its bit 0 rather than from the bottom of the map, which is how its own documentation would have it; the address is repeated under the layout. A source that has just changed opens on the outermost component rather than on one of its registers, and every element of an array of registers is offered separately, at the address its stride puts it at.<br>
     <b>Reserved.</b> Bits that no field claims come back as <code>_rsvd</code> members, and <b>show _rsvd</b> decides whether they are named in the diagram and listed in the tables below. It starts off, since a register map is read by its fields, but their bits belong to the vector either way: they are drawn in the layout, and the whole-vector value covers them whether they are listed or not.<br>
     <b>Values.</b> A hex box takes a bit pattern: hex <code>0x</code>, binary <code>0b</code>, octal <code>0o</code> or plain decimal, with underscores and spaces ignored. Every field has one, in both tables, and so does the whole vector, and each writes only the bits it owns. A pattern too wide for the field it lands in is masked to the bits it has, the way the hardware would take it, and a negative decimal is read as two's complement. <b>zeros</b>, <b>ones</b> and <b>random</b> set the whole vector at once. The page opens on a fixed pattern, so there is something to read before you type.<br>
@@ -327,6 +327,7 @@ addrmap fir_ctrl {
 
 <script src="sv-struct.js"></script>
 <script src="fixed-point.js"></script>
+<script src="diagram-image.js"></script>
 <script>
 "use strict";
 (function(){
@@ -867,6 +868,10 @@ addrmap fir_ctrl {
     const slot = b ? slotAt(+b.dataset.seg) : null;
     if(slot && slot.input){ slot.input.focus(); slot.input.select(); }
   });
+
+  /* ---------- the diagram as a picture ---------- */
+  $("copyimg").addEventListener("click", () =>
+    DiagramImage.copyImage($("copyimg"), diagram, $("dmeta"), $("stampname").textContent));
 
   /* ---------- component picker ----------
      Every component the source names, and under each map the registers it
