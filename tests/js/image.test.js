@@ -177,7 +177,7 @@ const ok = report.ok;
   console.log("== the register page copies its diagram the same way");
   const r = await open(RDL_PAGE_URL);
   const rg = await geometry(r);
-  s = await grab(r,"copied-rdl",[".rlab",".rval",".fseg.c2 .vl"]);
+  s = await grab(r,"copied-rdl",[".rlab",".rval",".fseg.c2 .vl",".fseg.bit .vl"]);
   ok(s.types && s.types.indexOf("image/png") >= 0, "clipboard holds image/png",
      JSON.stringify(s.types));
   ok(Math.abs(s.w - rg.w*3) <= 3 && Math.abs(s.h - rg.h*3) <= 3,
@@ -190,6 +190,17 @@ const ok = report.ok;
   ok(s.inked[0] > 0.02, "the label of a row is in it", s.inked[0]);
   ok(s.inked[1] > 0.02, "and the word that row holds", s.inked[1]);
   ok(s.inked[2] > 0.02, "and the value inside a field", s.inked[2]);
+  /* A field of one bit is narrower than a field has to be to show a hex value, but not too
+     narrow for the single digit it is drawn as. */
+  const bits = await r.evaluate(() =>
+    Array.from(document.querySelectorAll("#diagram .fseg.bit .vl"), vl => ({
+      text: getComputedStyle(vl).display === "none" ? "" : vl.textContent,
+      fits: vl.scrollWidth <= vl.clientWidth,
+      narrow: vl.parentElement.getBoundingClientRect().width <= 56
+    })));
+  ok(bits.length === 2 && bits.every(b => b.text === "1" && b.fits && b.narrow),
+     "a single bit shows as a bare digit, in a field too narrow for hex", JSON.stringify(bits));
+  ok(s.inked[3] > 0.02, "and that digit is in the picture", s.inked[3]);
   ok(await r.textContent("#copyimg") === "copied" ||
      (await r.waitForTimeout(1200), await r.textContent("#copyimg")) === "copy image",
      "the button says so and settles back");

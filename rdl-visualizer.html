@@ -108,6 +108,7 @@ select#root{
   font-family:var(--mono);font-size:10px;line-height:1.2;text-align:center;color:var(--ink2);
   padding:0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
+.fseg.bit .vl{padding:0}
 .fseg:hover{filter:brightness(.975)}
 .fseg.hl{outline:2px solid var(--ink);outline-offset:-2px;z-index:2}
 /* a field cut by the word boundary keeps a dotted edge on the side it continues */
@@ -126,15 +127,16 @@ select#root{
 .c6{--sfg:#9C2483;--sbg:#F9E8F4}
 .c7{--sfg:#4A5878;--sbg:#EBEEF4}
 
-/* narrow fields give up the value, then the second index, then their name */
+/* narrow fields give up the value, then the second index, then their name; a
+   single bit holds one digit, which stays for as long as its index does */
 @container (max-width:78px){.fseg .nm{font-size:11px}}
-@container (max-width:56px){.fseg .vl{display:none}}
+@container (max-width:56px){.fseg:not(.bit) .vl{display:none}}
 @container (max-width:52px){.fseg .ixs .lo{display:none}}
 @container (max-width:50px){.fseg .nm{font-size:10px;padding:0 2px}}
 @container (max-width:34px){.fseg .nm{font-size:9px;padding:0 1px;letter-spacing:-.03em}}
 @container (max-width:22px){.fseg .ixs{font-size:8px;padding:0 1px}}
 @container (max-width:18px){.fseg .nm{display:none}}
-@container (max-width:13px){.fseg .ixs{display:none}}
+@container (max-width:13px){.fseg .ixs,.fseg .vl{display:none}}
 
 /* ---------- field tables ---------- */
 .tscroll{overflow-x:auto}
@@ -313,7 +315,7 @@ addrmap fir_ctrl {
   </section>
 
   <footer>
-    <b>Reading the map.</b> The registers are laid end to end with offset 0 at the bottom, so bit 0 of the register at offset 0 is bit 0 of the vector. The diagram reads the other way round, highest bits at the top, one row per word; tick marks step one bit each with a longer mark on every byte boundary, each field carries the bit index of its own two ends, and a field wider than the row is drawn on both rows with a dotted edge where it continues. The value at the end of a row is what that word of the vector holds. <b>Copy image</b> puts a PNG of the rows as drawn, values and all, at three times the size on screen, on the clipboard — or saves it as a file if the browser will not take a picture.<br>
+    <b>Reading the map.</b> The registers are laid end to end with offset 0 at the bottom, so bit 0 of the register at offset 0 is bit 0 of the vector. The diagram reads the other way round, highest bits at the top, one row per word; tick marks step one bit each with a longer mark on every byte boundary, each field carries the bit index of its own two ends and, where there is room under its name, what it holds — in hex, or as a bare <code>0</code> or <code>1</code> for a field of a single bit — and a field wider than the row is drawn on both rows with a dotted edge where it continues. The value at the end of a row is what that word of the vector holds. <b>Copy image</b> puts a PNG of the rows as drawn, values and all, at three times the size on screen, on the clipboard — or saves it as a file if the browser will not take a picture.<br>
     <b>Which component.</b> <b>Component to draw</b> offers every component the source names — an <code>addrmap</code>, a <code>regfile</code> or a <code>reg</code> — and under each map the registers it holds, each at the address it sits at. A register drawn on its own is drawn as its own vector, numbered from its bit 0 rather than from the bottom of the map, which is how its own documentation would have it; the address is repeated under the layout. A source that has just changed opens on the outermost component rather than on one of its registers, and every element of an array of registers is offered separately, at the address its stride puts it at.<br>
     <b>Reserved.</b> Bits that no field claims come back as <code>_rsvd</code> members, and <b>show _rsvd</b> decides whether they are named in the diagram and listed in the tables below. It starts off, since a register map is read by its fields, but their bits belong to the vector either way: they are drawn in the layout, and the whole-vector value covers them whether they are listed or not.<br>
     <b>Values.</b> A hex box takes a bit pattern: hex <code>0x</code>, binary <code>0b</code>, octal <code>0o</code> or plain decimal, with underscores and spaces ignored. Every field has one, in both tables, and so does the whole vector, and each writes only the bits it owns. A pattern too wide for the field it lands in is masked to the bits it has, the way the hardware would take it, and a negative decimal is read as two's complement. <b>zeros</b>, <b>ones</b> and <b>random</b> set the whole vector at once.<br>
@@ -596,6 +598,7 @@ addrmap fir_ctrl {
   function drawSeg(s,chi,clo,rowHi){
     const b = el("button", ["fseg",
       reserved(s) ? "rsvd" : "c" + s.color,
+      s.w===1 ? "bit" : "",
       chi===clo ? "one" : "",
       chi < s.hi ? "cl" : "",
       clo > s.lo ? "cr" : ""
@@ -730,7 +733,9 @@ addrmap fir_ctrl {
 
   function paintSlot(slot){
     const s = slot.seg, v = cut(word, s.lo, s.w), hx = hex(v, s.w);
-    for(const node of slot.vls) node.textContent = hx;
+    // a single bit is drawn as the digit it is, and anything wider in hex
+    const drawn = s.w === 1 ? v.toString() : hx;
+    for(const node of slot.vls) node.textContent = drawn;
     if(slot.input) put(slot.input, hx);
     if(slot.dec) slot.dec.textContent = v.toString();
     if(!slot.tin) return;
