@@ -169,6 +169,7 @@ select.tin{
   background:#F7F9FB;border:1px solid var(--rule);border-radius:3px;padding:4px 5px;
 }
 #wordin{font-family:var(--mono);font-size:18px;padding:8px 11px;width:min(420px,100%)}
+#fill button:disabled{background:#F1F5F8;color:var(--ink3);cursor:not-allowed}
 #dmeta{margin-top:10px}
 #dmeta .fkey + .fkey::before{content:"·";color:var(--rule);margin-right:6px}
 #vecdl{margin-top:16px;padding-top:2px}
@@ -271,6 +272,7 @@ addrmap fir_ctrl {
       <div class="field">
         <span class="lbl">Fill it with</span>
         <div class="seg" id="fill" role="group" aria-label="Set every bit of the vector at once">
+          <button type="button" data-v="default">default</button>
           <button type="button" data-v="zeros">zeros</button>
           <button type="button" data-v="ones">ones</button>
           <button type="button" data-v="random">random</button>
@@ -314,13 +316,14 @@ addrmap fir_ctrl {
     <b>Reading the map.</b> The registers are laid end to end with offset 0 at the bottom, so bit 0 of the register at offset 0 is bit 0 of the vector. The diagram reads the other way round, highest bits at the top, one row per word; tick marks step one bit each with a longer mark on every byte boundary, each field carries the bit index of its own two ends, and a field wider than the row is drawn on both rows with a dotted edge where it continues. The value at the end of a row is what that word of the vector holds. <b>Copy image</b> puts a PNG of the rows as drawn, values and all, at three times the size on screen, on the clipboard — or saves it as a file if the browser will not take a picture.<br>
     <b>Which component.</b> <b>Component to draw</b> offers every component the source names — an <code>addrmap</code>, a <code>regfile</code> or a <code>reg</code> — and under each map the registers it holds, each at the address it sits at. A register drawn on its own is drawn as its own vector, numbered from its bit 0 rather than from the bottom of the map, which is how its own documentation would have it; the address is repeated under the layout. A source that has just changed opens on the outermost component rather than on one of its registers, and every element of an array of registers is offered separately, at the address its stride puts it at.<br>
     <b>Reserved.</b> Bits that no field claims come back as <code>_rsvd</code> members, and <b>show _rsvd</b> decides whether they are named in the diagram and listed in the tables below. It starts off, since a register map is read by its fields, but their bits belong to the vector either way: they are drawn in the layout, and the whole-vector value covers them whether they are listed or not.<br>
-    <b>Values.</b> A hex box takes a bit pattern: hex <code>0x</code>, binary <code>0b</code>, octal <code>0o</code> or plain decimal, with underscores and spaces ignored. Every field has one, in both tables, and so does the whole vector, and each writes only the bits it owns. A pattern too wide for the field it lands in is masked to the bits it has, the way the hardware would take it, and a negative decimal is read as two's complement. <b>zeros</b>, <b>ones</b> and <b>random</b> set the whole vector at once. The page opens on a fixed pattern, so there is something to read before you type.<br>
+    <b>Values.</b> A hex box takes a bit pattern: hex <code>0x</code>, binary <code>0b</code>, octal <code>0o</code> or plain decimal, with underscores and spaces ignored. Every field has one, in both tables, and so does the whole vector, and each writes only the bits it owns. A pattern too wide for the field it lands in is masked to the bits it has, the way the hardware would take it, and a negative decimal is read as two's complement. <b>zeros</b>, <b>ones</b> and <b>random</b> set the whole vector at once.<br>
+    <b>Reset values.</b> A field opens on the value the source resets it to. That can be written after the instance, as <code>mode [1:0] = 2'd1;</code>, set inside the field as <code>reset = 2'd1;</code>, or given once for every field that follows as <code>default reset = 0;</code> — and where more than one applies, the instance wins over the field and the field over the default. A literal is read exactly at any width, a value too wide for its field is cut to the bits the field has, and a reset that names a signal rather than a number is passed over. <b>default</b> puts every field back on its reset value and clears the fields that have none; it is held when the source resets nothing, and the page then opens on a fixed pattern instead, so there is something to read before you type. Editing a reset in the source moves that one field to it, and a value typed over one holds until then.<br>
     <b>Reading them back.</b> Each field is read as whatever its own <b>read as</b> says, so a coefficient can be fixed point in the same register as an integer count, and the vector itself takes the last row and reads the same way. <b>Signed</b> puts a two's complement sign bit on top of the field; a float carries its own sign, so the box is held for one. <b>Q format</b> takes the TI form Q<i>m</i>.<i>n</i>: <i>n</i> fraction bits, <i>m</i> integer bits, and the sign bit above them when there is one, which is why <i>m</i> follows the width and the sign on its own. A format whose bits do not add up to the width of the field is marked, and the value is still read with the <i>n</i> it asked for.<br>
     <b>Which floats.</b> A field is offered the formats that are its width, named outright rather than as one float among them: <b>binary16</b> and <b>bf16</b> at sixteen bits, <b>binary32</b> at thirty-two, <b>binary64</b> at sixty-four, the OCP eight-bit pair <b>E4M3</b> and <b>E5M2</b>, and the four-bit pair <b>E2M1</b> and <b>E3M0</b>. A field of any other width is offered no float at all. Where a width carries two, the one it opens on is the IEEE format if there is one and the commoner of the two if there is not.<br>
     <b>What a float keeps back.</b> IEEE 754 spends its top exponent on the infinities and the NaNs, and E5M2 follows it. E4M3 keeps back only the one word with every significand bit set, so its top exponent still counts up to 448. The four-bit formats keep nothing back: E2M1 runs to 6 and E3M0 to 16, and since neither has an infinity or a NaN there is nothing for a box to take when one is asked of it. A value past the end of a format becomes an infinity where the format has one and stops at its largest word where it does not.<br>
     <b>A comment says what a field is.</b> A comment after the semicolon that ends a field says how to read it: <code>signed</code>, <code>unsigned</code>, a TI Q format such as <code>Q1.14</code> or <code>UQ2.14</code>, or a float — <code>float</code> for whichever format fits the field, or one named outright, as <code>BF16</code>, <code>binary16</code>, <code>FP8 (E4M3)</code>, <code>FP8 (E5M2)</code>, <code>FP4 (E2M1)</code>, <code>FP4 (E3M0)</code>, or any <code>E<i>e</i>M<i>m</i></code> shape one of those comes in. Either kind of comment carries it, and words the page does not know are passed over, so prose beside a field is not read as a type. A format that does not fit the field it sits beside is said out loud rather than used. Every element of an array of registers takes the comment written once in the component. Changing a comment moves that field to what it now says; changing a box by hand holds until the comment itself changes.<br>
     <b>Values in a type.</b> The <b>value</b> box takes what its type reads — a whole number, a decimal for fixed point, or a decimal, <code>inf</code> or <code>nan</code> for a float. Unlike a bit pattern, a value out of range saturates at the nearest end of what the field holds rather than wrapping; a fixed point one is rounded to the nearest word with ties away from zero, and a float to nearest with ties to even, the way IEEE 754 asks. Every value is worked out in exact integer arithmetic and printed exactly wherever that is short enough to read; a longer one is printed to the seventeen significant digits that pin down a double, and either form typed back gives the same bits.<br>
-    <b>What the parser reads.</b> <code>addrmap</code>, <code>regfile</code> and <code>reg</code> components, named or anonymous, with their fields at an explicit bit range — <code>[11:4]</code> — or given a width, <code>[8]</code>, which SystemRDL packs from bit 0 upwards in the order they are declared, plus <code>regwidth</code>, <code>@</code> offsets, <code>+=</code> strides and array counts. A field whose <code>desc</code> reads like prose keeps its instance name; one that reads <code>name.field</code> is taken as a path, and a run of them becomes the structure it came from. Everything else in the file is skipped, and any line it could not read is marked in the line numbers. Two fields that would land on one name take their register's name with them, so <code>chan[4]</code> comes back as <code>chan_0_burst</code> and its three siblings.<br>
+    <b>What the parser reads.</b> <code>addrmap</code>, <code>regfile</code> and <code>reg</code> components, named or anonymous, with their fields at an explicit bit range — <code>[11:4]</code> — or given a width, <code>[8]</code>, which SystemRDL packs from bit 0 upwards in the order they are declared, plus <code>regwidth</code>, <code>reset</code> values, <code>@</code> offsets, <code>+=</code> strides and array counts. A field whose <code>desc</code> reads like prose keeps its instance name; one that reads <code>name.field</code> is taken as a path, and a run of them becomes the structure it came from. Everything else in the file is skipped, and any line it could not read is marked in the line numbers. Two fields that would land on one name take their register's name with them, so <code>chan[4]</code> comes back as <code>chan_0_burst</code> and its three siblings.<br>
     <b>The other direction.</b> <a href="struct-visualizer.html">struct-visualizer.html</a> starts from a SystemVerilog <code>struct packed</code> and writes the SystemRDL, C and Python for it. Both pages read a register map the same way, so an addrmap moves between them unchanged.
   </footer>
 </div>
@@ -337,12 +340,14 @@ addrmap fir_ctrl {
          press, initCopyButtons} = FP;
   const src = $("src"), sel = $("root"), diagram = $("diagram");
   const gutter = $("gutter"), editor = $("editor");
+  const defaults = $("fill").querySelector('[data-v="default"]');
   const COLORS = 8;
   /* What a value can be read as. A float is offered only where one is that wide,
      and the first format for a width is the one a field opens on. */
   const typesFor = w => [["int","integer"], ["fix","fixed point"]]
     .concat(floatsFor(w).map(f => [f.key, f.label]));
-  /* what the vector opens on, so the tables have something in them */
+  /* what the vector opens on when the source resets nothing, so the tables
+     have something in them */
   const PATTERN = 0x0123456789ABCDEFn;
 
   /* ---------- state ---------- */
@@ -351,6 +356,7 @@ addrmap fir_ctrl {
   let whole = null;         // the vector itself, as one more row of the type table
   let rows = [];            // per drawn row, the node that shows that word
   let word = null;          // what the vector holds; null until a layout seeds it
+  let resets = new Map();   // the value each field was last seen to reset to
   let drawn = null;         // which component of the source is on screen
   let notes = [];
   let wordBits = 32;        // how many bits a row, and so a word, is drawn as
@@ -366,6 +372,16 @@ addrmap fir_ctrl {
   const at = addr => "0x" + addr.toString(16).toUpperCase();
   const reserved = s => s.pad || s.us;
   const listed = s => !reserved(s) || $("rsvd").checked;
+  const keyOf = s => s.path + ":" + s.w;            // a field, by name and width
+  const hasReset = s => typeof s.reset === "bigint";
+  // the vector with the bits one field owns set to `v`
+  const withBits = (seg,v) => {
+    const at = BigInt(seg.lo);
+    return (word & ~(mask(seg.w) << at)) | (v << at);
+  };
+  // every field at the value the source resets it to, and zero where it names none
+  const resetWord = () =>
+    view.segs.reduce((v,s) => hasReset(s) ? v | s.reset << BigInt(s.lo) : v, 0n);
 
   /* p / 2^k as decimal text that can be typed straight back in: exactly where
      that is short enough to read, otherwise to the seventeen significant digits
@@ -398,6 +414,19 @@ addrmap fir_ctrl {
     let v = 0n;
     for(let at=0; at<w; at+=32) v |= BigInt(Math.floor(Math.random() * 4294967296)) << BigInt(at);
     return v & mask(w);
+  }
+
+  /* A field takes its reset value when the source first gives it one, and again
+     whenever that value changes, so pasting a map in or editing a reset shows
+     up at once. A value typed over one holds until then. */
+  function followResets(){
+    const seen = new Map();
+    for(const s of view.segs){
+      const key = keyOf(s);
+      seen.set(key, s.reset);
+      if(hasReset(s) && resets.get(key) !== s.reset) word = withBits(s, s.reset);
+    }
+    resets = seen;
   }
 
   /* ---------- small DOM helpers ---------- */
@@ -460,7 +489,12 @@ addrmap fir_ctrl {
            "Nothing to draw yet — add an addrmap, a regfile or a reg with fields in it.");
     } else {
       colour(view);
-      word = word === null ? seed(view.width) : word & mask(view.width);
+      const resettable = view.segs.some(hasReset);
+      word = word === null ? (resettable ? resetWord() : seed(view.width))
+                           : word & mask(view.width);
+      followResets();
+      defaults.disabled = !resettable;
+      defaults.title = resettable ? "" : "the source gives no field a reset value";
       slots = view.segs.map(s => ({seg:s, vls:[]}));
       drawDiagram();
       drawTables();
@@ -719,7 +753,7 @@ addrmap fir_ctrl {
      hiding the reserved runs does not lose what a field was set to, and a field
      takes what the comment beside it says the first time that comment is seen. */
   function settingsFor(s){
-    const key = s.path + ":" + s.w;
+    const key = keyOf(s);
     let set = typing.get(key);
     if(!set){
       set = {type:"int", signed:true, n:Math.max(0, s.w - 1), m:0, fmt:null, from:null};
@@ -914,7 +948,8 @@ addrmap fir_ctrl {
     const b = e.target.closest("button");
     if(!b || !view) return;
     word = b.dataset.v === "ones" ? mask(view.width)
-         : b.dataset.v === "random" ? fill(view.width) : 0n;
+         : b.dataset.v === "random" ? fill(view.width)
+         : b.dataset.v === "default" ? resetWord() : 0n;
     paint();
   });
 
@@ -926,12 +961,6 @@ addrmap fir_ctrl {
     const row = node.closest("tr");
     return row ? slotAt(+row.dataset.seg) : whole;    // the vector's hex box sits above
   };
-
-  function setBits(seg,v){
-    const at = BigInt(seg.lo);
-    word = (word & ~(mask(seg.w) << at)) | (v << at);
-    paint();
-  }
 
   function boxEdited(box,slot){
     if(box.classList.contains("qin")){
@@ -946,7 +975,8 @@ addrmap fir_ctrl {
     const v = inType ? fromTyped(slot, box.value) : parseBits(box.value, slot.seg.w);
     if(v === null){ box.classList.add("bad"); return; }
     box.classList.remove("bad");
-    setBits(slot.seg, v);
+    word = withBits(slot.seg, v);
+    paint();
   }
 
   [$("vpanel"), $("tpanel")].forEach(panel => {
@@ -1073,6 +1103,31 @@ addrmap tensor_cfg {
         field { desc = "Weight 0"; } wt0  [11: 8];  // FP4 (E3M0)
         field { desc = "Rounding"; } mode [ 1: 0];  // unsigned
     } weights @ 0x4;
+};`],
+
+    ["reset values", `// A field opens on the value it resets to, which the source can give three
+// ways: after the instance, as a property of the field, or once as a default.
+addrmap pll {
+    default regwidth = 32;
+    default sw = rw;
+    default hw = r;
+
+    reg {
+        desc = "Dividers";
+        default reset = 0x1;
+
+        field { desc = "Feedback divider";                } fbdiv    [27:16] = 12'd125;
+        field { desc = "Reference divider"; reset = 6'd5; } refdiv   [13: 8];
+        field { desc = "Second post divider";             } postdiv2 [ 6: 4];
+        field { desc = "First post divider";              } postdiv1 [ 2: 0];
+    } dividers @ 0x0;
+
+    reg {
+        desc = "Loop filter";
+
+        field { desc = "Gain";   } gain   [31:16] = 16'h2000;  // Q1.14
+        field { desc = "Locked"; } locked [ 0: 0];
+    } loop_filter @ 0x4;
 };`],
 
     ["q1.14 taps", `// A Q format beside a field is read the TI way: n fraction bits,

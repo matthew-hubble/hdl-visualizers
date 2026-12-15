@@ -56,7 +56,13 @@ var SV = (function(){
 
   /* ---------- lexer ---------- */
 
-  // a SystemVerilog literal: 12, 8'hFF, 'd10, 16'sb1010_0101, 'x
+  const RADIX_LEAD = {2:"0b", 8:"0o", 10:"", 16:"0x"};
+  // the digits of a literal as the integer they spell, however many there are
+  const exact = (digits,radix) => digits ? BigInt(RADIX_LEAD[radix] + digits) : 0n;
+
+  /* A SystemVerilog literal: 12, 8'hFF, 'd10, 16'sb1010_0101, 'x. `v` is the
+     double the range arithmetic works in, and `big` the same integer exactly,
+     for a reset value wider than a double can hold. */
   function number(src,i){
     const n = src.length;
     let size = null;
@@ -72,7 +78,7 @@ var SV = (function(){
         i += 2;
         const s = digits(radix===16 ? /[0-9a-fA-F]/ : /[01]/);
         const v = parseInt(s,radix);
-        return {v:isNaN(v)?0:v, i};
+        return {v:isNaN(v)?0:v, big:exact(s,radix), i};
       }
       const d = digits(/[0-9]/);
       if(src[i]==="." && /[0-9]/.test(src[i+1]||"")){          // real literal
@@ -80,7 +86,7 @@ var SV = (function(){
         return {v:parseFloat(d+"."+f), i};
       }
       size = parseInt(d,10);
-      if(src[i]!=="'") return {v:isNaN(size)?0:size, i};
+      if(src[i]!=="'") return {v:isNaN(size)?0:size, big:exact(d,10), i};
     }
     i++;                                                        // the quote
     if(src[i]==="s"||src[i]==="S") i++;
@@ -93,7 +99,7 @@ var SV = (function(){
                : radix===10 ? /[0-9xzXZ?]/ : /[0-9a-fA-FxzXZ?]/;
       const s = digits(re).replace(/[xzXZ?]/g,"0");
       const v = s ? parseInt(s,radix) : 0;
-      return {v:isNaN(v)?0:v, i};
+      return {v:isNaN(v)?0:v, big:exact(s,radix), i};
     }
     const u = src[i];                                           // unbased: '0 '1 'x 'z
     if(u==="1"){ i++; return {v:1,i}; }
@@ -151,7 +157,7 @@ var SV = (function(){
       }
       if(/[0-9]/.test(c) || (c==="'" && /[01xzXZsSbBoOdDhH]/.test(src[i+1]||""))){
         const r = number(src,i);
-        t.push({k:"num", v:r.v, ln}); i = r.i; continue;
+        t.push({k:"num", v:r.v, big:r.big, ln}); i = r.i; continue;
       }
       if(/[A-Za-z_$]/.test(c)){
         let j = i;
@@ -603,6 +609,15 @@ var SV = (function(){
     return rdlInst(st,scope);
   }
 
+  /* A reset value, exactly: a lone literal is taken digit for digit, and
+     anything worked out is taken if it came to a whole number. Whatever else
+     stands there, such as the name of a signal, is nothing this page can draw. */
+  function rdlReset(st){
+    const first = cur(st), v = expr(st);
+    if(first.big !== undefined && st.T[st.p-1] === first) return first.big;
+    return Number.isSafeInteger(v) ? BigInt(v) : null;
+  }
+
   // name = value ;  where value may be a string, a number or a keyword like rw
   function rdlProp(st){
     const key = cur(st).v;
@@ -612,7 +627,7 @@ var SV = (function(){
     let v = null;
     if(t.k==="str"){ v = t.v; st.p++; }
     else if(t.k==="id"){ v = t.v; st.p++; }
-    else v = expr(st);
+    else v = key==="reset" ? rdlReset(st) : expr(st);
     skipTo(st,[";"]); eat(st,";");
     return {k:key, v};
   }
@@ -661,8 +676,8 @@ var SV = (function(){
     const out = [];
     for(;;){
       if(cur(st).k!=="id" || RDL_COMP[cur(st).v]) break;
-      const inst = {comp, name:cur(st).v, line:cur(st).ln,
-                    count:1, msb:null, lsb:null, width:null, addr:null, stride:null};
+      const inst = {comp, name:cur(st).v, line:cur(st).ln, count:1, msb:null, lsb:null,
+                    width:null, reset:null, addr:null, stride:null};
       st.p++;
       while(isOp(st,0,"[")){
         st.p++;
@@ -676,7 +691,7 @@ var SV = (function(){
         }
         skipTo(st,["]"]); eat(st,"]");
       }
-      if(eat(st,"=")) expr(st);                       // reset value, nothing to draw
+      if(eat(st,"=")) inst.reset = rdlReset(st);
       if(eat(st,"@")) inst.addr = expr(st);
       if(isOp(st,0,"+=")){ st.p++; inst.stride = expr(st); }
       if(isOp(st,0,"%=")){ st.p++; expr(st); }
@@ -732,8 +747,14 @@ var SV = (function(){
         }
         at = msb + 1;
         if(msb >= rw || lsb < 0) return;                       // outside the register
+        /* The value on the instance is the one that counts, then the reset
+           the field component sets, then a default in force where it was
+           written. It is cut to the bits the field has. */
+        const reset = [inst.reset, inst.comp.props.reset, inst.comp.defaults.reset]
+          .find(v => typeof v === "bigint");
         found.push({hi:base+msb, lo:base+lsb, name:inst.name,
                     desc:typeof inst.comp.props.desc === "string" ? inst.comp.props.desc : null,
+                    reset:reset === undefined ? null : BigInt.asUintN(msb-lsb+1, reset),
                     note:inst.note, reg:path});
       });
       end = Math.max(end, base + rw);
@@ -773,13 +794,16 @@ var SV = (function(){
     for(let i=0;i<found.length;i++){
       const f = found[i];
       const m = /^(.+)\[(\d+):(\d+)\]$/.exec(f.desc || "");
-      let lo = f.lo, whole = null;
+      // each part resets the bits of the vector it sits in, so they join there
+      const laid = part => part.reset === null ? null : part.reset << BigInt(part.lo);
+      let lo = f.lo, whole = null, reset = laid(f);
       if(m){
         let bot = +m[3];
         while(i+1 < found.length){
           const g = found[i+1];
           const m2 = /^(.+)\[(\d+):(\d+)\]$/.exec(g.desc || "");
           if(!m2 || m2[1] !== m[1] || g.hi !== lo-1 || +m2[2] !== bot-1) break;
+          if(g.reset !== null) reset = (reset || 0n) | laid(g);
           lo = g.lo; bot = +m2[3]; i++;
         }
         /* The X[a:b] form is this page's own, so X is a name however it reads.
@@ -788,7 +812,7 @@ var SV = (function(){
         if(bot === 0) whole = rdlPath(m[1]) || [m[1]];
       }
       fields.push({hi:f.hi, lo, parts: whole || rdlPath(f.desc) || [f.name],
-                   note:f.note, reg:f.reg});
+                   reset:reset === null ? null : reset >> BigInt(lo), note:f.note, reg:f.reg});
     }
 
     // two fields that would land on one name take their register's name with them
@@ -844,9 +868,11 @@ var SV = (function(){
         i = j;
       } else {
         /* rdlLogic builds a type of its own for every field, so the comment it
-           came with rides along on that without reaching any other member. */
+           came with, and the value it resets to, ride along on that without
+           reaching any other member. */
         const type = rdlLogic(it.hi - it.lo + 1);
         if(it.note) type.note = it.note;
+        if(it.reset !== null) type.reset = it.reset;
         out.push({name:safeName(it.parts[depth],taken,{}), type, line});
         next = it.lo - 1;
         i++;
@@ -1017,6 +1043,7 @@ var SV = (function(){
     const seg = {name, path:path||name, type:shown, w, off:cur.at, depth,
                  agg: !!rt && (rt.k==="struct"||rt.k==="union"),
                  note: t && t.note ? t.note : null,      // what a SystemRDL field said it holds
+                 reset: t && t.reset !== undefined ? t.reset : null,   // and what it resets to
                  zero: w===0};
     if(!expand && w > 0 && rt && rt.k==="struct" && rt.members.length)
       seg.sub = subView(env,t,rt,w,opt);

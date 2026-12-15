@@ -4,7 +4,8 @@ Every example the page ships is loaded in a real browser and put through the ref
 well. Two things are asserted for each: the source is SystemRDL that elaborates, and the bits the
 page draws each field in are the bits the compiler puts it in, once the register addresses are laid
 end to end the way the page reads them. The values are then checked the same way, so a field shows
-the bits of the vector that its own register and offset own.
+the bits of the vector that its own register and offset own, and the vector opens on the reset
+values the compiler gives its fields.
 
 The example sources are read from the running page rather than copied here, so the test exercises
 what actually ships.
@@ -22,7 +23,7 @@ import pytest
 from playwright.sync_api import Browser, ConsoleMessage, Page
 from systemrdl.compiler import RDLCompiler
 from systemrdl.messages import MessagePrinter, RDLCompileError
-from systemrdl.node import RegNode
+from systemrdl.node import FieldNode, RegNode, RootNode
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +35,7 @@ INVENTED_RESERVED = re.compile(r"^_rsvd\d+$")
 """Reserved members the page invents for bits no field claimed. Not fields."""
 
 PATTERN = 0x0123456789ABCDEF
-"""The value the page opens a vector on, repeated up it in 64-bit words."""
+"""The value the page opens a vector on when nothing resets it, repeated up it in 64-bit words."""
 
 STATE_JS = """
 () => ({
@@ -147,11 +148,42 @@ def load_example(page: Page, label: str) -> PageState:
     return cast(PageState, page.evaluate(STATE_JS))
 
 
-def model_spans(source: str, top: str, work: Path) -> list[tuple[int, int]]:
-    """Where the reference compiler puts every field of one address map, in vector bits.
+def model_fields(source: str, top: str, work: Path) -> list[tuple[int, FieldNode]]:
+    """Every field the reference compiler finds in one component, and the vector bit it starts at.
 
     The page lays the registers end to end with offset 0 at the bottom, so a field sits at its
     register's byte address times eight, plus its own offset inside that register.
+
+    Args:
+        source: The SystemRDL to compile.
+        top: The name of the component the page drew.
+        work: A directory to write the source into.
+
+    Returns:
+        One (vector bit of the register's bit 0, field) pair per field.
+
+    Raises:
+        AssertionError: If the source does not elaborate.
+    """
+    path = work / "example.rdl"
+    path.write_text(source, encoding="utf-8")
+    compiler = RDLCompiler(message_printer=QuietPrinter())
+    try:
+        compiler.compile_file(str(path))
+        root: RootNode = compiler.elaborate(top_def_name=top)
+    except RDLCompileError as exc:
+        logger.error("systemrdl-compiler rejected %s in %s", top, path)
+        pytest.fail(f"{top} did not elaborate: {exc}")
+    return [
+        (node.absolute_address * 8, field)
+        for node in root.top.descendants(unroll=True)
+        if isinstance(node, RegNode)
+        for field in node.fields()
+    ]
+
+
+def model_spans(source: str, top: str, work: Path) -> list[tuple[int, int]]:
+    """Where the reference compiler puts every field of one address map, in vector bits.
 
     Args:
         source: The SystemRDL to compile.
@@ -164,21 +196,32 @@ def model_spans(source: str, top: str, work: Path) -> list[tuple[int, int]]:
     Raises:
         AssertionError: If the source does not elaborate.
     """
-    path = work / "example.rdl"
-    path.write_text(source, encoding="utf-8")
-    compiler = RDLCompiler(message_printer=QuietPrinter())
-    try:
-        compiler.compile_file(str(path))
-        root = compiler.elaborate(top_def_name=top).top
-    except RDLCompileError as exc:
-        logger.error("systemrdl-compiler rejected %s in %s", top, path)
-        pytest.fail(f"{top} did not elaborate: {exc}")
     return sorted(
-        (node.absolute_address * 8 + field.msb, node.absolute_address * 8 + field.lsb)
-        for node in root.descendants(unroll=True)
-        if isinstance(node, RegNode)
-        for field in node.fields()
+        (base + field.msb, base + field.lsb) for base, field in model_fields(source, top, work)
     )
+
+
+def model_opening(source: str, top: str, work: Path, width: int) -> int:
+    """The value a vector should open on, going by the reference compiler.
+
+    Args:
+        source: The SystemRDL to compile.
+        top: The name of the component the page drew.
+        work: A directory to write the source into.
+        width: How many bits the vector holds.
+
+    Returns:
+        Every field at its reset value and zero elsewhere, or the pattern when no field has one.
+
+    Raises:
+        AssertionError: If the source does not elaborate.
+    """
+    resets = [
+        value << (base + field.lsb)
+        for base, field in model_fields(source, top, work)
+        if isinstance(value := field.get_property("reset"), int)
+    ]
+    return sum(resets) if resets else seeded(width)
 
 
 def page_spans(state: PageState) -> list[tuple[int, int]]:
@@ -228,7 +271,7 @@ def span(bits: str) -> tuple[int, int]:
 
 
 def seeded(width: int) -> int:
-    """The value the page opens a vector of this width on.
+    """The value the page opens a vector of this width on when its source resets nothing.
 
     Args:
         width: How many bits the vector holds.
@@ -282,17 +325,20 @@ def test_every_example_is_systemrdl_the_compiler_accepts(
 
 
 @pytest.mark.parametrize("label", EXAMPLE_LABELS)
-def test_a_field_holds_the_bits_of_the_vector_it_owns(page: Page, label: str) -> None:
-    """Each field shows the bits of the whole vector that its own range covers.
+def test_a_field_holds_the_bits_of_the_vector_it_owns(
+    page: Page, label: str, tmp_path: Path
+) -> None:
+    """The vector opens on its reset values, and each field shows the bits its own range covers.
 
     Args:
         page: The loaded visualizer page.
         label: The text on the example button.
+        tmp_path: Where to write the source for the compiler.
     """
     # Arrange
     state = load_example(page, label)
     width = int(state["width"].split()[0])
-    whole = seeded(width)
+    whole = model_opening(state["source"], state["drawn"], tmp_path, width)
 
     # Act
     shown = {row["name"]: int(row["hex"], 16) for row in state["fields"]}
@@ -302,7 +348,9 @@ def test_a_field_holds_the_bits_of_the_vector_it_owns(page: Page, label: str) ->
     }
 
     # Assert
-    assert int(state["vector"], 16) == whole, "the vector did not open on the pattern"
+    assert int(state["vector"], 16) == whole, (
+        f"{label} did not open on its reset values, or on the pattern for want of any"
+    )
     assert shown == expected, f"{label} shows a field bits it does not own"
 
 
