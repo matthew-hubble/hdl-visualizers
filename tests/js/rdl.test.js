@@ -501,12 +501,12 @@ const sleep = ms => new Promise(r => setTimeout(r,ms));
 
   report.section("every example draws");
   const names = q("#presets button").map(b => b.textContent);
-  ok(names.length === 7, "seven of them", names.join(", "));
+  ok(names.length === 8, "eight of them", names.join(", "));
   const expected = {
     "fir control":["fir_ctrl","64 bits"], "gpio":["gpio","64 bits"],
     "dma channels":["dma","128 bits"], "uart ports":["uart","64 bits"],
     "ieee 754":["dac_cal","64 bits"], "fp8 and fp4":["tensor_cfg","64 bits"],
-    "q1.14 taps":["fir_taps","64 bits"]
+    "q1.14 taps":["fir_taps","64 bits"], "reset values":["pll","64 bits"]
   };
   names.forEach(name => {
     preset(name);
@@ -634,6 +634,92 @@ const sleep = ms => new Promise(r => setTimeout(r,ms));
   fire($("src"),"input");
   ok($("notes").textContent.includes("Nothing to draw yet"), "nothing at all",
      $("notes").textContent);
+
+  report.section("a field opens on its reset value");
+  const defaults = $("fill").querySelector('[data-v="default"]');
+  const source = text => { $("src").value = text; fire($("src"),"input"); };
+  preset("fir control");
+  ok($("v-hex").textContent === "0x0123456789ABCDEF" && defaults.disabled,
+     "a map that resets nothing opens on the pattern, and default is held",
+     $("v-hex").textContent + " " + defaults.disabled);
+  preset("reset values");
+  ok($("v-hex").textContent === "0x20000000007D0511", "one that does opens on its resets",
+     $("v-hex").textContent);
+  ok(value("fbdiv").value === "0x07D", "a value after the instance", value("fbdiv").value);
+  ok(value("refdiv").value === "0x05", "a reset set inside the field", value("refdiv").value);
+  ok(value("postdiv2").value === "0x1" && value("postdiv1").value === "0x1",
+     "a default for the fields that say nothing",
+     value("postdiv2").value + " " + value("postdiv1").value);
+  ok(value("locked").value === "0x0", "and zero where nothing resets the field",
+     value("locked").value);
+  ok(typed("gain").val.value === "0.5", "read in the type beside it", reads("gain"));
+  ok(txt(".rval").join(" | ") === "0x20000000 | 0x007D0511" &&
+     txt('.fseg[data-seg="' + field("fbdiv").dataset.seg + '"] .vl').join() === "0x07D",
+     "and drawn in the layout", txt(".rval").join(" | "));
+  ok(!defaults.disabled && defaults.title === "", "default is on offer", defaults.title);
+
+  report.section("default puts the reset values back");
+  typeIn(value("fbdiv"), "0x123");
+  typeIn(value("locked"), "1");
+  ok($("v-hex").textContent === "0x2000000101230511", "typed over", $("v-hex").textContent);
+  press("fill","default");
+  ok($("v-hex").textContent === "0x20000000007D0511",
+     "every field back on its reset, and the one without cleared", $("v-hex").textContent);
+  press("fill","ones");
+  press("fill","default");
+  ok($("v-hex").textContent === "0x20000000007D0511", "from any fill", $("v-hex").textContent);
+
+  report.section("the source is followed as it changes");
+  typeIn(value("refdiv"), "0x3F");
+  typeIn(value("locked"), "1");
+  source($("src").value.replace("12'd125", "12'd200"));
+  ok(value("fbdiv").value === "0x0C8", "a reset that changed moves its field",
+     value("fbdiv").value);
+  ok(value("refdiv").value === "0x3F" && value("locked").value === "0x1",
+     "and what was typed elsewhere holds", value("refdiv").value + " " + value("locked").value);
+  source($("src").value.replace("reset = 6'd5;", ""));
+  ok(value("refdiv").value === "0x01", "a reset taken away falls back to the default in force",
+     value("refdiv").value);
+  typeIn(value("gain"), "0x1234");
+  source($("src").value.replace(" = 16'h2000", ""));
+  ok(value("gain").value === "0x1234", "and with no default the field is left as it was",
+     value("gain").value);
+  press("fill","default");
+  ok(value("gain").value === "0x0000" && value("fbdiv").value === "0x0C8",
+     "until default clears it with the rest", value("gain").value);
+  pick("dividers");
+  ok($("v-hex").textContent === "0x00C80111", "a register drawn alone opens on its own resets",
+     $("v-hex").textContent);
+
+  report.section("how a reset is read");
+  source(`addrmap wide {
+    default regwidth = 64;
+    reg { field {} all[63:0] = 64'hDEAD_BEEF_CAFE_F00D; } r0 @ 0x0;
+    reg {
+      field {} cut[7:0] = 0x1FF;
+      field { reset = other; } named[15:8];
+      field {} sum[23:16] = 2 + 3;
+      field { reset = 4'd3; } won[27:24] = 4'd9;
+    } r1 @ 0x8;
+  };`);
+  ok($("stampname").textContent === "wide" && value("all").value === "0xDEADBEEFCAFEF00D",
+     "a 64-bit literal, digit for digit", value("all").value);
+  ok(value("cut").value === "0xFF", "a value too wide is cut to the field", value("cut").value);
+  ok(value("named").value === "0x00", "a reset that names a signal is passed over",
+     value("named").value);
+  ok(value("sum").value === "0x05", "one worked out is taken", value("sum").value);
+  ok(value("won").value === "0x9", "and the instance wins over the field", value("won").value);
+  source(`addrmap split {
+    default regwidth = 8;
+    reg { field { desc = "addr[7:0]";  } addr_7_0  [7:0] = 0x34; } r0 @ 0x0;
+    reg { field { desc = "addr[11:8]"; } addr_11_8 [3:0] = 0x2;  } r1 @ 0x1;
+  };`);
+  ok(value("addr").value === "0x234", "the parts of a split field reset as one",
+     q("#vtbody tr").map(tr => tr.children[0].textContent.trim()).join(" ") + " " +
+     (field("addr") ? value("addr").value : ""));
+  source("addrmap plain {\n  reg { field {} a [3:0]; } r0 @ 0x0;\n};");
+  ok(defaults.disabled && defaults.title !== "", "with no reset left, default is held again",
+     defaults.title);
 
   report.section("the bit layout panel offers an image");
   ok(!!$("copyimg") && $("copyimg").textContent === "copy image", "a copy image button",

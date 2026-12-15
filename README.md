@@ -30,6 +30,15 @@ field { desc = "Scale";   } scale  [7:0];  // FP8 (E4M3)
 one: `binary16`, `bf16`, `binary32`, `binary64`, `FP8 (E4M3)`, `FP8 (E5M2)`, `FP4 (E2M1)`,
 `FP4 (E3M0)`, or any `E`<i>e</i>`M`<i>m</i> shape those come in.
 
+A field opens on the value the source resets it to, and **default** in the values panel puts
+every field back on it:
+
+```systemrdl
+default reset = 0x0;                                    // for every field that follows
+field { desc = "Mode";             } mode [1:0] = 2'd1; // after the instance
+field { desc = "Gain"; reset = 16'h2000; } gain [31:16];   // or inside the field
+```
+
 ## Drawing a bit layout from the command line
 
 `struct-vis` writes the diagram the struct visualizer draws, as a PNG. It opens the page headless
