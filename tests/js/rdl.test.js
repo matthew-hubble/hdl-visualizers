@@ -121,8 +121,13 @@ const sleep = ms => new Promise(r => setTimeout(r,ms));
   ok(txt(".rval").join(" | ") === "0x01234567 | 0x89ABCDEF", "each row carries its own word",
      txt(".rval").join(" | "));
   ok(drawn.map(s => s.vl).join(" ") ===
-     "0x0123 0x4567 0x8 0x9A 0xB 0xC 0xDE 0x1 0x1 0x3",
-     "and each field the bits it owns", drawn.map(s => s.vl).join(" "));
+     "0x0123 0x4567 0x8 0x9A 0xB 0xC 0xDE 1 1 0x3",
+     "and each field the bits it owns, a single bit as a bare digit",
+     drawn.map(s => s.vl).join(" "));
+  ok(q(".fseg.bit").map(e => e.querySelector(".ixs").textContent).join(" ") === "3 2",
+     "the two fields of one bit are marked as such",
+     q(".fseg.bit").map(e => e.querySelector(".ixs").textContent).join(" "));
+  ok(value("enable").value === "0x1", "while the tables keep to hex", value("enable").value);
 
   report.section("the field table");
   ok(q("#vtbody tr").length === 7, "a row per field", q("#vtbody tr").length);
@@ -180,7 +185,7 @@ const sleep = ms => new Promise(r => setTimeout(r,ms));
   press("fill","zeros");
   ok($("v-hex").textContent === "0x0000000000000000" && $("v-dec").textContent === "0",
      "zeros", $("v-hex").textContent);
-  ok(txt(".fseg .vl").every(t => /^0x0+$/.test(t)), "every field with it",
+  ok(txt(".fseg .vl").every(t => /^(0x0+|0)$/.test(t)), "every field with it",
      txt(".fseg .vl").join(" "));
   press("fill","ones");
   ok($("v-hex").textContent === "0xFFFFFFFFFFFFFFFF", "ones", $("v-hex").textContent);
@@ -452,7 +457,7 @@ const sleep = ms => new Promise(r => setTimeout(r,ms));
      "though their bits are still drawn, three blocks of them",
      q(".fseg").length + " / " + q(".fseg.rsvd").length);
   ok(txt(".fseg.rsvd .nm").every(t => t === ""), "unnamed", txt(".fseg.rsvd .nm").join("|"));
-  ok(txt(".fseg.rsvd .vl").join(" ") === "0x9A 0xC 0x1", "still showing what they hold",
+  ok(txt(".fseg.rsvd .vl").join(" ") === "0x9A 0xC 1", "still showing what they hold",
      txt(".fseg.rsvd .vl").join(" "));
   ok($("v-hex").textContent === "0x0123456789ABCDEF", "and covered by the vector value",
      $("v-hex").textContent);
