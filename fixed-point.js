@@ -408,9 +408,9 @@ var FP = (function(){
   /* ---------- small DOM helpers ---------- */
   function press(seg,btn){ seg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x===btn))); }
 
-  // wire every .copy button to copy the text of the element named in data-copy
+  // wire every .copy button that names an element in data-copy to copy its text
   function initCopyButtons(){
-    document.querySelectorAll(".copy").forEach(b => {
+    document.querySelectorAll(".copy[data-copy]").forEach(b => {
       b.addEventListener("click", async () => {
         const txt = document.getElementById(b.dataset.copy).textContent;
         const done = () => { const o=b.textContent; b.textContent="copied"; setTimeout(()=>b.textContent=o,1000); };

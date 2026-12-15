@@ -15,7 +15,8 @@ Four single-page tools that run straight from disk, no server and no build step.
 
 `hdl-visualizers.css` is shared by all five. `fixed-point.js` carries the fixed-point arithmetic
 and the binary float formats, and `sv-struct.js` the struct reading, bit layout and code
-generation; the register page uses both.
+generation; the register page uses both. `diagram-image.js` is the **copy image** button the two
+visualizers share: it paints the bit layout on screen as a PNG.
 
 A comment after a SystemRDL field says how to read it, and the register page takes it from there:
 
@@ -141,8 +142,8 @@ repository public lifts it, and lifts the same limit on Pages described below.
 [`.github/workflows/cd.yml`](.github/workflows/cd.yml) publishes the site to GitHub Pages. It
 waits on CI rather than on the push, and runs only when CI passed on `main`, so nothing is
 published from a pull request and nothing is published from a commit that failed. There is no
-build: it copies every `.html` at the root together with `hdl-visualizers.css`, `fixed-point.js`
-and `sv-struct.js`, and leaves the tests and tooling behind.
+build: it copies every `.html` at the root together with `hdl-visualizers.css`, `fixed-point.js`,
+`sv-struct.js` and `diagram-image.js`, and leaves the tests and tooling behind.
 
 Waiting on CI has one consequence worth knowing. A run triggered that way is handed the default
 branch, not the commit that was tested, so CD checks out `workflow_run.head_sha` by name; a
